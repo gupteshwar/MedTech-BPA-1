@@ -182,13 +182,34 @@ def get_po_qty_detail(item_list, pm_from_date):
 		# query = frappe.db.sql("SELECT pi.parent, pi.name, pi.item_code, case when pi.expected_delivery_date < '{0}' then (pi.qty - pi.received_qty) end as quantity from `tabPurchase Order` po join `tabPurchase Order Item` pi on pi.parent = po.name  where po.docstatus = 1  and po.per_received < 100  and pi.item_code in {1} and po.status != 'Closed' and po.status != 'On Hold' group by pi.item_code, pi.parent order by pi.name".format(pm_from_date, item_tuple), as_dict =1)
 		# query = frappe.db.sql("SELECT pi.parent, pi.name, pi.item_code,(pi.qty - pi.received_qty) as quantity from `tabPurchase Order` po join `tabPurchase Order Item` pi on pi.parent = po.name  where po.docstatus = 1  and po.per_received < 100  and pi.item_code in {0} and po.status != 'Closed' and po.status != 'On Hold' group by pi.item_code, pi.parent order by pi.name".format(item_tuple), as_dict =1)
 
-		query = frappe.db.sql("SELECT pi.parent, pi.name, pi.item_code,pi.qty,pi.received_qty, ifnull(pi.custom_short_closed_qty, 0) as short_closed_qty from `tabPurchase Order` po join `tabPurchase Order Item` pi on pi.parent = po.name  where po.docstatus = 1  and po.per_received < 100  and pi.item_code in {0} and po.status != 'Closed' and po.status != 'On Hold' group by pi.item_code, pi.parent order by pi.name".format(item_tuple), as_dict =1)
+		query = frappe.db.sql("""
+			SELECT
+				pi.parent,
+				pi.name,
+				pi.item_code,
+				pi.qty,
+				pi.received_qty,
+				IFNULL(pi.custom_short_closed_qty, 0) AS short_closed_qty,
+				IFNULL(pi.conversion_factor, 1) AS conversion_factor
+			FROM `tabPurchase Order` po
+			INNER JOIN `tabPurchase Order Item` pi
+				ON pi.parent = po.name
+			WHERE
+				po.docstatus = 1
+				AND pi.item_code IN %(items)s
+				AND po.status NOT IN ('On Hold', 'Closed')
+				AND (
+					pi.qty - pi.received_qty
+					- IFNULL(pi.custom_short_closed_qty, 0)
+				) > 0
+			ORDER BY po.transaction_date, pi.schedule_date, pi.idx
+		""", {"items": item_tuple}, as_dict=1)
 
 		item_dict = dict()
 		for item in query:
 			# pending = PO qty - (received + short closed)
 			pending = flt(item.qty) - flt(item.received_qty) - flt(item.short_closed_qty)
-			quantity = pending if pending > 0 else 0
+			quantity = max(pending, 0) * flt(item.conversion_factor or 1)
 			if item.item_code in item_dict:
 				# item_dict[item.item_code] = item_dict.get(item.item_code) + (item.quantity or 0)
 				item_dict[item.item_code] = item_dict.get(item.item_code) + (quantity or 0)
@@ -271,7 +292,45 @@ def get_po_qty_date_wise(planning_master):
 	bom_name = frappe.db.sql("""SELECT name, bom, amount,include_exploded_bom from `tabPlanning Master Item` where planning_master_parent='{0}'""".format(planning_master), as_dict=1)
 
 	final_list = []
-	query = frappe.db.sql("SELECT pi.parent, pi.expected_delivery_date as schedule_date, pi.item_code, greatest(pi.qty - pi.received_qty - ifnull(pi.custom_short_closed_qty, 0), 0) as quantity  from `tabPurchase Order` po join `tabPurchase Order Item` pi on pi.parent = po.name  join  `tabPlanning Master Item` pmi on pmi.date = pi.expected_delivery_date where po.docstatus = 1  and po.per_received < 100 and pmi.date = pi.expected_delivery_date and pmi.planning_master_parent = '{0}' and po.status != 'Closed' and po.status != 'On Hold' group by pi.expected_delivery_date, pi.item_code, pi.parent order by pi.item_code".format(planning_master), as_dict =1)
+	if not item_list:
+		return {}
+	query = frappe.db.sql("""
+		SELECT
+			pi.parent,
+			IFNULL(pi.expected_delivery_date, pi.schedule_date) AS schedule_date,
+			pi.item_code,
+			GREATEST(
+				pi.qty
+				- pi.received_qty
+				- IFNULL(pi.custom_short_closed_qty, 0),
+				0
+			) * IFNULL(pi.conversion_factor, 1) AS quantity
+		FROM `tabPurchase Order` po
+		INNER JOIN `tabPurchase Order Item` pi
+			ON pi.parent = po.name
+		WHERE
+			po.docstatus = 1
+			AND po.status NOT IN ('On Hold', 'Closed')
+			AND (
+				pi.qty
+				- pi.received_qty
+				- IFNULL(pi.custom_short_closed_qty, 0)
+			) > 0
+			AND IFNULL(pi.expected_delivery_date, pi.schedule_date) IN (
+				SELECT pmi.date
+				FROM `tabPlanning Master Item` pmi
+				WHERE pmi.planning_master_parent = %(planning_master)s
+			)
+			AND pi.item_code IN %(items)s
+		ORDER BY
+			po.transaction_date,
+			IFNULL(pi.expected_delivery_date, pi.schedule_date),
+			pi.idx
+	""", {
+		"planning_master": planning_master,
+		"items": tuple(item_list)
+	}, as_dict=1)
+	
 	for item in query:
 		final_list.append(item)
 	

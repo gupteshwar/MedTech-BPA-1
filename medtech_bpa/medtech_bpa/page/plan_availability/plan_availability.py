@@ -192,8 +192,34 @@ def get_current_stock(fg_warehouse_list):
 
 
 def get_expected_stock(item,date):
-	stock_expected = frappe.db.sql("""SELECT i.item_code, ifnull(sum(greatest(i.qty - i.received_qty - ifnull(i.custom_short_closed_qty, 0), 0)),0) as qty from `tabPurchase Order Item` i join `tabPurchase Order` p on p.name = i.parent where i.item_code = '{0}' and i.expected_delivery_date between '{1}' and '{2}' and p.docstatus = 1  and p.status != 'On Hold' and  p.status != 'Closed' """.format(item,nowdate(),date),as_dict=1)
-	return stock_expected
+	result = frappe.db.sql("""
+        SELECT
+            IFNULL(
+                SUM(
+                    GREATEST(
+                        i.qty
+                        - i.received_qty
+                        - IFNULL(i.custom_short_closed_qty, 0),
+                        0
+                    ) * IFNULL(i.conversion_factor, 1)
+                ),
+                0
+            ) AS qty
+        FROM `tabPurchase Order Item` i
+        INNER JOIN `tabPurchase Order` p
+            ON p.name = i.parent
+        WHERE
+            i.item_code = %(item_code)s
+            AND IFNULL(i.expected_delivery_date, i.schedule_date)
+                BETWEEN %(from_date)s AND %(to_date)s
+            AND p.docstatus = 1
+            AND p.status NOT IN ('On Hold', 'Closed', 'Completed')
+    """, {
+        "item_code": item,
+        "from_date": nowdate(),
+        "to_date": date
+    }, as_dict=1)
+	return result
 
 
 
