@@ -149,11 +149,11 @@ fixtures = ['Custom Field', 'Property Setter', 'Print Format', 'Role',
 	'Letter Head', 'Print Style', 'Print Settings',
  	'Workflow', 'Workflow State', 'Workflow Action Master',"Client Script","Translation"]
 
-override_doctype_class = {
-    "Sales Order": "medtech_bpa.overrides.sales_order.CustomSalesOrder",
-	"Delivery Note": "medtech_bpa.overrides.delivery_note.CustomDeliveryNote",
-    "Sales Invoice": "medtech_bpa.overrides.sales_invoice.CustomSalesInvoice"
-}
+# override_doctype_class = {
+#     "Sales Order": "medtech_bpa.overrides.sales_order.CustomSalesOrder",
+# 	"Delivery Note": "medtech_bpa.overrides.delivery_note.CustomDeliveryNote",
+#     "Sales Invoice": "medtech_bpa.overrides.sales_invoice.CustomSalesInvoice"
+# }
 
 doctype_js = {
 	"Purchase Receipt" : "medtech_bpa/custom_scripts/purchase_receipt/purchase_receipt.js",
