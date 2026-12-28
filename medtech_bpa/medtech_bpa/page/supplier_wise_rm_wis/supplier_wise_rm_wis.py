@@ -111,7 +111,33 @@ def get_planing_master_details(filters=None):
 	#calculate pending po qty
 	po_data = []
 	for row in new_data:
-		po_details = frappe.db.sql("""SELECT a.name, a.supplier, b.item_code,(b.qty-b.received_qty) as qty from `tabPurchase Order` a join `tabPurchase Order Item` b on a.name=b.parent where a.docstatus=1  and b.item_code='{0}' and a.status != 'Closed' and a.status != 'On Hold' and (b.qty-b.received_qty) > 0 """.format(row.get('item_code')), as_dict=1)
+		po_details = frappe.db.sql("""
+			SELECT
+				a.name,
+				a.supplier,
+				b.item_code,
+				b.conversion_factor,
+				(
+					b.qty
+					- b.received_qty
+					- IFNULL(b.custom_short_closed_qty, 0)
+				) * IFNULL(b.conversion_factor, 1) AS qty
+			FROM `tabPurchase Order` a
+			INNER JOIN `tabPurchase Order Item` b
+				ON a.name = b.parent
+			WHERE
+				a.docstatus = 1
+				AND b.item_code = %(item_code)s
+				AND a.status NOT IN ('Closed', 'On Hold')
+				AND (
+					b.qty
+					- b.received_qty
+					- IFNULL(b.custom_short_closed_qty, 0)
+				) > 0
+			ORDER BY a.transaction_date, b.schedule_date
+		""", {
+			"item_code": row.get('item_code')
+		}, as_dict=1)
 
 		for po in po_details:
 			# accept_qty = frappe.db.get_values("Purchase Receipt Item", {'purchase_order':po.get('name'), 'item_code':po.get('item_code')}, ['item_code', 'actual_accepted_qty', 'parent', 'purchase_order'], as_dict=1)
